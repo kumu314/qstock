@@ -12,7 +12,12 @@ from bs4 import BeautifulSoup
 from qstock.data.trade import latest_trade_date
 from qstock.data.util import trans_num,ths_header
 
-trade_date=latest_trade_date().replace('-','')
+# 模块顶层不应执行网络请求;改为 try-except + fallback,避免 import 因网络抖动崩溃。
+try:
+    trade_date = latest_trade_date().replace('-', '')
+except Exception as _e:
+    from datetime import datetime
+    trade_date = datetime.now().strftime('%Y%m%d')
 ###################
 #同花顺股票池
 def ths_pool(ta=None):

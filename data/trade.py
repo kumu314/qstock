@@ -22,7 +22,11 @@ from datetime import datetime, timedelta
 from qstock.data.util import (request_header, session, market_num_dict,
                   get_code_id, trans_num, trade_detail_dict, )
 
-signal.signal(signal.SIGINT, multitasking.killall)
+# fork 改造(2026-09): signal 只能在主线程调用,Streamlit 等子线程环境会崩
+try:
+    signal.signal(signal.SIGINT, multitasking.killall)
+except (ValueError, OSError):
+    pass  # 非主线程环境跳过,只影响多线程任务退出清理
 
 #获取某市场所有股票/债券/基金代码
 def get_code(market='沪深A'):
@@ -512,7 +516,7 @@ def stock_changes(symbol):
 
 
 # 获取股票、债券、期货、基金历史K线数据
-def web_data(code, start='19000101', end=None, freq='d', fqt=1):
+def _web_data_em(code, start='19000101', end=None, freq='d', fqt=1):
     """
     获取股票、指数、债券、期货、基金等历史K线行情
     code可以是股票或指数（包括美股港股等）代码或简称
@@ -1540,3 +1544,54 @@ def future_info():
     return df[cols]
 
 ####期货历史K线和实时交易数据可通过统一接口get_k_data和intraday_data获取
+
+
+
+# ===== fork 改造(2026-09):web_data 容错包装 =====
+def web_data(code, start='19000101', end=None, freq='d', fqt=1):
+    """获取历史K线(原东方财富实现,失败时回退到 akshare 新浪源)
+
+    fork 改造点:
+    - push2his.eastmoney.com 在部分网络环境(代理/限流)下不可达,原版直接崩
+    - 增加 akshare.stock_zh_a_daily(新浪源)作为容错回退
+    - 列名映射成 qstock 原英文列名(date/name/code/open/high/low/close/volume/turnover/turnover_rate)
+    - 注意:回退仅支持日频(d/101),非日频或非 A 股抛原异常
+    """
+    try:
+        return _web_data_em(code, start, end, freq, fqt)
+    except Exception as orig_err:
+        freq_str = str(freq).lower()
+        if freq_str not in ('d', '101'):
+            raise
+        try:
+            return _web_data_akshare(code, start, end, fqt)
+        except Exception:
+            raise orig_err
+
+
+def _web_data_akshare(code, start, end, fqt):
+    """akshare 新浪源回退实现,适配 qstock 列名约定"""
+    import akshare as ak
+    secid = get_code_id(code)
+    market, code2 = secid.split('.')
+    prefix = 'sh' if market == '1' else 'sz'
+    symbol = prefix + code2
+
+    # 日期格式 YYYYMMDD -> YYYYMMDD(akshare 接受 YYYYMMDD)
+    s2 = (start or '').replace('-', '')
+    e2 = (end or '').replace('-', '')
+
+    adjust_map = {0: '', 1: 'qfq', 2: 'hfq'}
+    adjust = adjust_map.get(int(fqt), 'qfq')
+
+    df = ak.stock_zh_a_daily(symbol=symbol, start_date=s2, end_date=e2, adjust=adjust)
+    # akshare 列: date open high low close volume amount outstanding_share turnover
+    # qstock 期望: date name code open high low close volume turnover turnover_rate
+    df = df.rename(columns={'amount': 'turnover', 'turnover': 'turnover_rate'})
+    df['name'] = code
+    df['code'] = code2
+    df['date'] = __import__('pandas').to_datetime(df['date'])
+    df.index = df['date']
+    return df[['name', 'code', 'open', 'high', 'low', 'close',
+              'volume', 'turnover', 'turnover_rate']]
+

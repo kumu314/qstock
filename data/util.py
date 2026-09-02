@@ -1,3 +1,4 @@
+import re
 #!/usr/bin/env python
 # -*- coding: UTF-8 -*-
 '''
@@ -147,9 +148,14 @@ js_str = """
             }  
 """
 random_time_str = str(int(time.time()))
-js_code = py_mini_racer.MiniRacer()
-js_code.eval(js_str)
-mcode = js_code.call("mcode", random_time_str)
+# fork 改造(2026-09): py_mini_racer 在 Python 3.13 上实例化失败,仅巨潮数据受影响
+mcode = None
+try:
+    js_code = py_mini_racer.MiniRacer()
+    js_code.eval(js_str)
+    mcode = js_code.call("mcode", random_time_str)
+except Exception as _e:
+    import warnings; warnings.warn(f'py_mini_racer 不可用,巨潮数据接口将失效: {_e}')
 
 #巨潮信息网站网页请求头
 cn_headers = {
@@ -481,21 +487,63 @@ def get_code_id(code):
     """
     生成东方财富股票专用的行情ID
     code:可以是代码或简称或英文
+
+    fork 改造点(2026-09):
+    - 修复:东方财富 searchapi 现在返回 JSONP(jQuery...(...)),原代码 .json() 直接崩
+    - 修复:API 响应结构变了,QuotationCodeTable 字段已不存在
+    - 新增:网络失败/无法识别时,基于代码前缀推算 secid 作为 fallback
     """
     if code in code_id_dict.keys():
         return code_id_dict[code]
+
+    import json as _json
+    # 尝试 1: 原 searchapi(返回 JSONP,需解析)
     url = 'https://searchapi.eastmoney.com/api/suggest/get'
     params = (
         ('input', f'{code}'),
         ('type', '14'),
         ('token', 'D43BF722C8E33BDC906FB84D85E326E8'),
     )
-    response = session.get(url, params=params).json()
-    code_dict = response['QuotationCodeTable']['Data']
-    if code_dict:
-        return code_dict[0]['QuoteID']
-    else:
-        print('输入代码有误')
+    try:
+        resp = session.get(url, params=params, timeout=5)
+        text = resp.text or ''
+        m = re.search(r'\((.*)\)\s*$', text, re.DOTALL)
+        data = _json.loads(m.group(1)) if m else None
+        if data is None:
+            try:
+                data = resp.json()
+            except Exception:
+                data = {}
+        # 兼容老结构 QuotationCodeTable.Data 和新结构
+        code_dict = (data.get('QuotationCodeTable') or {}).get('Data') or []
+        if code_dict:
+            return code_dict[0]['QuoteID']
+    except Exception:
+        pass
+
+    # 尝试 2: 基于代码前缀推算 secid(沪市 1., 深市/北交所 0.)
+    return _fallback_secid(code)
+
+
+def _fallback_secid(code):
+    """基于代码前缀推算东方财富 secid 格式
+    规则:1.{code} 沪市股票/指数; 0.{code} 深市/北交所
+    """
+    s = str(code).strip().lower()
+    if re.match(r'^[01]\.\d+$', s):
+        return s
+    if s.startswith('sh'):
+        return '1.' + s[2:]
+    if s.startswith('sz') or s.startswith('bj'):
+        return '0.' + s[2:]
+    if re.match(r'^\d{6}$', s):
+        first = s[0]
+        if first in ('6', '9'):
+            return '1.' + s
+        if first in ('0', '3', '4', '8'):
+            return '0.' + s
+    raise ValueError(f'无法识别的代码: {code}')
+
 
 def trans_num(df, ignore_cols):
     '''df为需要转换数据类型的dataframe

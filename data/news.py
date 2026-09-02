@@ -16,7 +16,11 @@ from bs4 import BeautifulSoup
 
 import multitasking
 from func_timeout import func_set_timeout
-signal.signal(signal.SIGINT, multitasking.killall)
+# fork 改造(2026-09): signal 只能在主线程调用,Streamlit 等子线程环境会崩
+try:
+    signal.signal(signal.SIGINT, multitasking.killall)
+except (ValueError, OSError):
+    pass  # 非主线程环境跳过,只影响多线程任务退出清理
 
 ######新闻资讯数据
 def news_data(news_type=None,start=None,end=None,code=None):
