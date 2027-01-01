@@ -1,8 +1,14 @@
+# qstock：上游项目的维护分支
+
+此仓是 qstock 的 fork，下面的上游介绍和 PyPI 链接不代表此分支已发布。要使用本仓代码，请在克隆后的仓库根目录运行 `python -m pip install .`；资产定价分析的可选依赖用 `python -m pip install ".[quant]"` 安装。只运行 `pip install qstock` 安装的是 PyPI 版本，不是本仓补丁。
+
+离线检查分发包结构（需 setuptools、wheel、pip）：`python tests/test_wheel.py`。该检查不联网、不访问行情、不验证第三方数据接口的可用性。
+
 # 简介
 
 qstock由“Python金融量化”公众号开发，试图打造成个人量化投研分析开源库，目前包括数据获取（data）、可视化(plot)、选股(stock)和量化回测（backtest）四个模块。其中数据模块（data）数据来源于东方财富网、同花顺、新浪财经等网上公开数据。qstock致力于为用户提供更加简洁和规整化的金融市场数据接口，其中可视化模块为用户提供基于web的交互图形简单操作接口；选股模块提供了同花顺的技术选股和公众号策略选股，包括RPS、MM趋势、财务指标、资金流模型等，回测模块为大家提供向量化（基于pandas）和基于事件驱动的基本框架和模型。
 
-读者直接在cmd或anaconda prompt上输入“pip install qstock ”进行安装，或输入“pip install -upgrade qstock”进行更新。
+读者直接在cmd或anaconda prompt上输入“pip install qstock ”进行安装，或输入“python -m pip install --upgrade qstock”进行更新。
 
 qstock是免费开源金融量化库，已在pypi官网和GitHub上发布，更新至1.3.8版本，修改了之前realtime_data接口200的限制，修正某些数据报错的接口，可以正常使用问财功能（要把pywencai升级到最新，使用pip install --upgrade pywencai)，然后需要下载安装node.js（Node.js — Download Node.js®），安装好后打开node.js，在界面输入“npm install jsdom"。添加了问财的数据访问功能，通过qstock.wencai('选股条件')调用。使用“pip install qstock ”进行安装，通过’pip install –upgrade qstock’进行更新。目前部分策略选股和策略回测功能仅供知识星球会员使用，会员可在知识星球置顶帖子上获取 qstock 的离线安装包。
 
